@@ -1,11 +1,11 @@
-// "糖糖"页面：先打出开场白，再在随机位置弹出温柔话；点击屏幕会冒小爱心并多弹一句。
+// "敏敏"页面：先打出开场白，再在随机位置弹出温柔话；点击屏幕会冒小爱心并多弹一句。
 (function () {
   "use strict";
   const stage = document.getElementById("tt-stage");
   if (!stage) return;
 
   // 开场白：必须第一个出现
-  const GREETING = "敏敏，您好呀，欢迎来到我的域名世界！！！";
+  const GREETING = "敏敏，你好呀，欢迎来到我的世界";
 
   // 温柔话：参考网上常见的情话整理改写
   const WORDS = [

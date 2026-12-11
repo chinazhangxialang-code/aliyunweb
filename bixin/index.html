@@ -28,7 +28,7 @@
 </head>
 <body>
 <a class="back" href="/">← 回首页</a>
-<p class="hint">拖动可以转动 · 点一下心会散开</p>
+<p class="hint">拖动可以转动 · 点一下有惊喜</p>
 <canvas id="c"></canvas>
 
 <script>
@@ -146,15 +146,43 @@
   canvas.addEventListener("touchmove", (e) => { const t = e.touches[0]; move(t.clientX, t.clientY); }, { passive: true });
   canvas.addEventListener("touchend", (e) => { const t = e.changedTouches[0]; up(t.clientX, t.clientY); });
 
-  // 点击：心轻轻散开再聚回来，同时多落下一阵"粒子雨"
+  // ---------- 粒子拼字 ----------
+  // 把文字画到离屏画布上，取有颜色的像素当目标点；坐标是"相机空间"，渲染时反转回世界坐标，保证字始终正对屏幕
+  const WORD = "敏敏";
+  const WORD_W = 42, WORD_H = 21;            // 字在相机空间里的宽高
+  let wordPts = null;
+  function buildWord() {
+    const cw = 420, ch = 210, oc = document.createElement("canvas");
+    oc.width = cw; oc.height = ch;
+    const o = oc.getContext("2d");
+    o.fillStyle = "#fff"; o.textAlign = "center"; o.textBaseline = "middle";
+    o.font = 'bold 180px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+    o.fillText(WORD, cw / 2, ch / 2 + 8);
+    const data = o.getImageData(0, 0, cw, ch).data, pts = [];
+    for (let y = 0; y < ch; y += 2) for (let x = 0; x < cw; x += 2) {
+      if (data[(y * cw + x) * 4 + 3] > 128) pts.push([(x / cw - 0.5) * WORD_W, (0.5 - y / ch) * WORD_H]);
+    }
+    for (const p of heart) {
+      const q = pts[(Math.random() * pts.length) | 0];
+      p.wx = q[0] + rand(-0.15, 0.15); p.wy = q[1] + rand(-0.15, 0.15); p.wz = rand(-0.8, 0.8);
+      p.md = rand(0, 0.35);                   // 每颗粒子起步早晚不同，变形时像水流一样
+    }
+    wordPts = pts;
+  }
+  let morph = 0, morphTarget = 0, morphUntil = 0;
+  const WORD_HOLD = 3.8;                      // 字停留的秒数
+
+  // 点击：心散开后拼成"敏敏"，停一会再聚回爱心，同时多落下一阵"粒子雨"
   let rain = 0;
   function scatter() {
+    if (!wordPts) buildWord();
     for (const p of heart) {
       const dx = p.tx, dy = p.ty - HEART_Y, dz = p.tz, len = Math.hypot(dx, dy, dz) || 1;
       const f = rand(0.25, 0.8);
       p.vx += dx / len * f; p.vy += dy / len * f; p.vz += dz / len * f;
     }
     rain = 1;
+    morphTarget = 1; morphUntil = time + WORD_HOLD;   // 字在的时候再点，会延长停留时间
   }
 
   // ---------- 投影：先绕 Y 轴转，再整体前倾 rotX，形成俯视角 ----------
@@ -175,6 +203,7 @@
 
   // ---------- 主循环 ----------
   const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+  const easeInOut = (t) => t * t * (3 - 2 * t);
   let time = 0;
 
   function frame() {
@@ -185,6 +214,8 @@
     }
     cy = Math.cos(rotY); sy = Math.sin(rotY); cx = Math.cos(rotX); sx = Math.sin(rotX);
     rain *= 0.985;
+    if (morphTarget && time > morphUntil) morphTarget = 0;
+    morph += (morphTarget - morph) * 0.035;
 
     // 呼吸感的轻微心跳
     const ph = (time * 1.05) % 1;
@@ -219,7 +250,7 @@
 
     // 2. 从心底滴落的颗粒
     if (!reduceMotion && intro >= 1) {
-      const n = (small ? 6 : 12) + Math.round(rain * 20);
+      const n = Math.round(((small ? 6 : 12) + rain * 20) * (1 - morph));   // 拼字时心不在了，就先不滴落
       for (let i = 0; i < n && drips.length < DRIP_MAX + rain * 800; i++) {
         const p = lower[(Math.random() * lower.length) | 0];
         spawnDrip(p.tx * pulse, (p.ty - HEART_Y) * pulse + HEART_Y, p.tz * pulse);
@@ -248,7 +279,15 @@
       p.ox += p.vx; p.oy += p.vy; p.oz += p.vz;
       let k = Math.max(0, Math.min(1, (time - p.delay) / 1.4));
       k = reduceMotion ? 1 : easeOut(k);
-      const tx = p.tx * pulse, ty = (p.ty - HEART_Y) * pulse + HEART_Y, tz = p.tz * pulse;
+      let tx = p.tx * pulse, ty = (p.ty - HEART_Y) * pulse + HEART_Y, tz = p.tz * pulse;
+      if (morph > 0.001 && wordPts) {
+        // 把相机空间里的字形目标点反转回世界坐标（先抵消前倾，再抵消绕 Y 轴的转动）
+        const Y = HEART_Y - CENTER_Y + p.wy, Z = p.wz;
+        const yy = Y * cx + Z * sx, z1 = -Y * sx + Z * cx;
+        const wx = p.wx * cy - z1 * sy, wz = p.wx * sy + z1 * cy, wy = yy + CENTER_Y;
+        const m = easeInOut(Math.max(0, Math.min(1, (morph - p.md) / (1 - p.md))));
+        tx += (wx - tx) * m; ty += (wy - ty) * m; tz += (wz - tz) * m;
+      }
       const x = p.sx + (tx - p.sx) * k + p.ox;
       const y = p.sy + (ty - p.sy) * k + p.oy;
       const z = p.sz + (tz - p.sz) * k + p.oz;
